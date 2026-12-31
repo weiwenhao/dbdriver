@@ -2,19 +2,19 @@ import net.tcp
 import io.buf
 import fmt
 
-type conn_t = struct{
+pub type conn_t = struct{
     ref<tcp.conn_t> conn
     ref<buf.reader<ref<tcp.conn_t>>> reader
 }
 
-fn connect(string host, string password):ref<conn_t>! {
+pub fn connect(string host, string password):ref<conn_t>! {
     var tcp_conn = tcp.connect_timeout(host, 10000)
     var conn = new conn_t(conn = tcp_conn, reader = new buf.reader<ref<tcp.conn_t>>(
         rd = tcp_conn,
     ))
 
     if password != "" {
-        conn.send('AUTH', 'hello')
+        conn.send('AUTH', password)
 
         conn.recv() // 读取认证响应
     }
@@ -22,7 +22,7 @@ fn connect(string host, string password):ref<conn_t>! {
     return conn
 }
 
-fn conn_t.send(&self, ...[string] args):void! {
+pub fn conn_t.send(&self, ...[string] args):void! {
     var command = fmt.sprintf('*%d\r\n', args.len())
     for arg in args {
         command += fmt.sprintf('$%d\r\n%s\r\n', arg.len(), arg)
@@ -30,7 +30,7 @@ fn conn_t.send(&self, ...[string] args):void! {
     self.conn.write(command as [u8])
 }
 
-fn conn_t.recv(&self):string! {
+pub fn conn_t.recv(&self):string! {
     var line = self.reader.read_line()
     match line[0] {
         '+'.char()|'-'.char()|':'.char() -> { 
@@ -53,7 +53,7 @@ fn conn_t.recv(&self):string! {
     return ''
 }
 
-fn conn_t.execute(&self, ...[string] args):string! {
+pub fn conn_t.execute(&self, ...[string] args):string! {
     self.send(...args)
 
     return self.recv()

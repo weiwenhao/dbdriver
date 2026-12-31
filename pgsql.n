@@ -12,34 +12,45 @@ import syscall
 import co
 import db.result
 
+errdef INVALID_MESSAGE 'PostgreSQL invalid message format'
+errdef UNSUPPORTED_AUTH_MECHANISM 'PostgreSQL unsupported authentication mechanism'
+errdef AUTH_FAILED 'PostgreSQL authentication failed'
+errdef SCRAM_ERROR 'PostgreSQL SCRAM authentication error'
+errdef CONNECTION_CLOSED 'PostgreSQL connection is closed'
+errdef STATEMENT_CLOSED 'PostgreSQL statement is closed'
+errdef READ_FAILED 'PostgreSQL failed to read message'
+errdef QUERY_FAILED 'PostgreSQL query error'
+errdef EXECUTE_FAILED 'PostgreSQL execute error'
+errdef PREPARE_FAILED 'PostgreSQL prepare error'
+
 u32 startup_msg = 0x00030000
 
-const AUTH_OK = 0
-const AUTH_CLEARTEXT_PASSWORD = 3
-const AUTH_MD5_PASSWORD = 5
-const AUTH_SASL = 10
-const AUTH_SASL_CONTINUE = 11
-const AUTH_SASL_FINAL = 12
+pub const AUTH_OK = 0
+pub const AUTH_CLEARTEXT_PASSWORD = 3
+pub const AUTH_MD5_PASSWORD = 5
+pub const AUTH_SASL = 10
+pub const AUTH_SASL_CONTINUE = 11
+pub const AUTH_SASL_FINAL = 12
 
-const QUERY = 81 // Q
-const READY_FOR_QUERY = 90 // Z
-const ROW_DESCRIPTION = 84 // T
-const COMMAND_COMPLETE = 67 // C
-const DATA_ROW = 68 // D
-const ERROR_RESPONSE = 69 // E
-const PASSWORD_MESSAGE = 112 // p
-const PARSE = 80 // P
-const BIND = 66 // B
-const EXECUTE = 69 // E
-const CLOSE = 67 // C
-const DESCRIBE = 68 // D
-const SYNC = 83 // S
-const PARSE_COMPLETE = 49 // 1
-const BIND_COMPLETE = 50 // 2
-const CLOSE_COMPLETE = 51 // 3
-const NO_DATA = 110 // n
+pub const QUERY = 81 // Q
+pub const READY_FOR_QUERY = 90 // Z
+pub const ROW_DESCRIPTION = 84 // T
+pub const COMMAND_COMPLETE = 67 // C
+pub const DATA_ROW = 68 // D
+pub const ERROR_RESPONSE = 69 // E
+pub const PASSWORD_MESSAGE = 112 // p
+pub const PARSE = 80 // P
+pub const BIND = 66 // B
+pub const EXECUTE = 69 // E
+pub const CLOSE = 67 // C
+pub const DESCRIBE = 68 // D
+pub const SYNC = 83 // S
+pub const PARSE_COMPLETE = 49 // 1
+pub const BIND_COMPLETE = 50 // 2
+pub const CLOSE_COMPLETE = 51 // 3
+pub const NO_DATA = 110 // n
 
-type scram_auth = struct{
+pub type scram_auth = struct{
     string username
     string password
     string client_nonce
@@ -52,7 +63,7 @@ type scram_auth = struct{
 }
 
 // Prepared statement type
-type stmt_t = struct {
+pub type stmt_t = struct {
     ref<conn_t> conn
     string name          // Statement name
     string query_string         // Original query string
@@ -60,7 +71,7 @@ type stmt_t = struct {
     bool closed          // Whether closed
 }
 
-type conn_t = struct{
+pub type conn_t = struct{
     string host
     string username
     string password
@@ -69,9 +80,14 @@ type conn_t = struct{
     scram_auth sa
     bool closed
     int stmt_counter     // 语句计数器，用于生成唯一的语句名称
+    string last_error
 }
 
-fn connect(string host, string username, string password, string database):ref<conn_t>! {
+fn buf_write_byte(ref<io.buffer> buf, u8 b):void! {
+    buf.write([b])
+}
+
+pub fn connect(string host, string username, string password, string database):ref<conn_t>! {
     var tcp_conn = tcp.connect_timeout(host, 10000)
 
 
@@ -95,16 +111,16 @@ fn conn_t.startup(&self):void! {
     buf.write(startup_msg_buf)
 
     buf.write('user' as [u8])
-    buf.write_byte(0)
+    buf_write_byte(buf, 0)
     buf.write(self.username as [u8])
-    buf.write_byte(0)
+    buf_write_byte(buf, 0)
 
     buf.write('database' as [u8])
-    buf.write_byte(0)
+    buf_write_byte(buf, 0)
     buf.write(self.database as [u8])
-    buf.write_byte(0)
+    buf_write_byte(buf, 0)
 
-    buf.write_byte(0) // End marker
+    buf_write_byte(buf, 0) // End marker
 
     u32 msg_len = buf.len() as u32 + 4
 
@@ -126,7 +142,7 @@ fn conn_t.auth(&self, string username, string password):void! {
         match msg_type {
             'R'.char() -> { // Authentication request
                 if msg_buf.len() < 4 {
-                    throw errorf('invalid message format')
+                    throw INVALID_MESSAGE
                 }
 
                 u32 auth_type = mem.read_u32_be(msg_buf)
@@ -139,7 +155,7 @@ fn conn_t.auth(&self, string username, string password):void! {
                     }
                     AUTH_MD5_PASSWORD -> {
                         if msg_buf.len() < 8 {
-                            throw errorf('invalid message format')
+                            throw INVALID_MESSAGE
                         }
 
                         var salt = msg_buf.slice(4, 8)
@@ -148,7 +164,7 @@ fn conn_t.auth(&self, string username, string password):void! {
                     AUTH_SASL -> {
                         var mechanisms = self.parse_sasl_mechanisms(msg_buf.slice(4, msg_buf.len()))
                         if !self.contains_mechanism(mechanisms, 'SCRAM-SHA-256') {
-                            throw errorf('unsupported mechanism SCRAM-SHA-256')
+                            throw UNSUPPORTED_AUTH_MECHANISM
                         }
 
                         self.start_scram_auth(username, password)
@@ -163,8 +179,8 @@ fn conn_t.auth(&self, string username, string password):void! {
                 }
             }
             'E'.char() -> {
-                var msg = self.parse_error_msg(msg_buf)
-                throw errorf(msg)
+                self.last_error = self.parse_error_msg(msg_buf)
+                throw AUTH_FAILED
             }
             _ -> {}
         }
@@ -293,7 +309,7 @@ fn conn_t.parse_error_message(&self, [u8] data):string {
     return result
 }
 
-fn conn_t.close(&self) {
+pub fn conn_t.close(&self) {
     if self.closed {
         return
     }
@@ -306,7 +322,7 @@ fn conn_t.read_msg(&self):(u8, [u8])! {
     var msg_type_buf = vec<u8>.new(0, 1)
     var len = self.conn.read(msg_type_buf)
     if len != 1 {
-        throw errorf('failed to read message type')
+        throw READ_FAILED
     }
 
     var msg_type = msg_type_buf[0]
@@ -314,12 +330,12 @@ fn conn_t.read_msg(&self):(u8, [u8])! {
     var len_buf = vec<u8>.new(0, 4)
     len = self.conn.read(len_buf)
     if len != 4 {
-        throw errorf('failed to read message length')
+        throw READ_FAILED
     }
 
     u32 msg_len = mem.read_u32_be(len_buf)
     if msg_len < 4 {
-        throw errorf('invalid message length: %d', msg_len)
+        throw INVALID_MESSAGE
     }
 
     var body_len = msg_len as int - 4
@@ -330,7 +346,7 @@ fn conn_t.read_msg(&self):(u8, [u8])! {
     var body_buf = vec<u8>.new(0, body_len)
     len = self.conn.read(body_buf)
     if len != body_len {
-        throw errorf('truncate message: expected %d, got %d', body_len, len)
+        throw READ_FAILED
     }
 
     return (msg_type, body_buf)
@@ -338,12 +354,12 @@ fn conn_t.read_msg(&self):(u8, [u8])! {
 
 fn conn_t.send_password(&self, string password):void! {
     var buf = new io.buffer()
-    buf.write_byte(PASSWORD_MESSAGE)
+    buf_write_byte(buf, PASSWORD_MESSAGE)
 
     var msg_len = password.len() + 5
     buf.write(mem.write_u32_be(msg_len as u32))
     buf.write(password as [u8])
-    buf.write_byte(0)
+    buf_write_byte(buf, 0)
 
     self.conn.write(buf.read_all())
 }
@@ -406,12 +422,12 @@ fn conn_t.start_scram_auth(&self, string username, string password):void! {
 
     // Send SASL response
     var buf = new io.buffer()
-    buf.write_byte(PASSWORD_MESSAGE)
+    buf_write_byte(buf, PASSWORD_MESSAGE)
     var msg_len = 4 + 'SCRAM-SHA-256'.len() + 1 + 4 + client_first_msg.len()
     buf.write(mem.write_u32_be(msg_len as u32))
     buf.write('SCRAM-SHA-256' as [u8])
 
-    buf.write_byte(0)
+    buf_write_byte(buf, 0)
     buf.write(mem.write_u32_be(client_first_msg.len() as u32))
     buf.write(client_first_msg as [u8])
 
@@ -446,14 +462,14 @@ fn conn_t.continue_scram_auth(&self, [u8] data):void! {
 
     // Verify server nonce
     if !self.sa.server_nonce.starts_with(self.sa.client_nonce) {
-        throw errorf('server nonce does not start with client nonce')
+        throw SCRAM_ERROR
     }
 
     // Generate client final message
     string msg = self.gen_client_final_msg()
 
     var buf = new io.buffer()
-    buf.write_byte(PASSWORD_MESSAGE)
+    buf_write_byte(buf, PASSWORD_MESSAGE)
     var msg_len = 4 + msg.len()
 
     buf.write(mem.write_u32_be(msg_len as u32))
@@ -546,12 +562,12 @@ fn conn_t.finalize_scram_auth(&self, [u8] data):void! {
 
         // Compare signatures
         if received_signature.len() != expected_signature.len() {
-            throw errorf('server signature verification failed')
+            throw SCRAM_ERROR
         }
 
         for int i = 0; i < received_signature.len(); i += 1 {
             if received_signature[i] != expected_signature[i] {
-                throw errorf('server signature verification failed')
+                throw SCRAM_ERROR
             }
         }
 
@@ -559,10 +575,11 @@ fn conn_t.finalize_scram_auth(&self, [u8] data):void! {
     }
 
     if server_final_message.starts_with('e=') {
-        throw errorf('SCRAM error: %s', server_final_message.slice(2, server_final_message.len()))
+        self.last_error = server_final_message.slice(2, server_final_message.len())
+        throw SCRAM_ERROR
     }
 
-    throw errorf('unknown server final message format')
+    throw INVALID_MESSAGE
 }
 
 fn conn_t.wait_for_ready(&self):void! {
@@ -574,19 +591,19 @@ fn conn_t.wait_for_ready(&self):void! {
     }
 }
 
-fn conn_t.query(&self, string sql):result.query_t! {
+pub fn conn_t.query(&self, string sql):result.query_t! {
     if self.closed {
-        throw errorf('db closed')
+        throw CONNECTION_CLOSED
     }
 
     // Send query message
     var buf = new io.buffer()
-    buf.write_byte(QUERY)
+    buf_write_byte(buf, QUERY)
 
     var msg_len = sql.len() + 5
     buf.write(mem.write_u32_be(msg_len as u32))
     buf.write(sql as [u8])
-    buf.write_byte(0)
+    buf_write_byte(buf, 0)
 
     self.conn.write(buf.read_all())
 
@@ -594,19 +611,19 @@ fn conn_t.query(&self, string sql):result.query_t! {
     return self.handle_query_result()
 }
 
-fn conn_t.execute(&self, string sql):result.execute_t! {
+pub fn conn_t.execute(&self, string sql):result.execute_t! {
     if self.closed {
-        throw errorf('db closed')
+        throw CONNECTION_CLOSED
     }
 
     // Send query message
     var buf = new io.buffer()
-    buf.write_byte(QUERY)
+    buf_write_byte(buf, QUERY)
 
     var msg_len = sql.len() + 5
     buf.write(mem.write_u32_be(msg_len as u32))
     buf.write(sql as [u8])
-    buf.write_byte(0)
+    buf_write_byte(buf, 0)
 
     self.conn.write(buf.read_all())
 
@@ -641,8 +658,8 @@ fn conn_t.handle_query_result(&self):result.query_t! {
                 }
             }
             ERROR_RESPONSE -> {
-                var error_msg = self.parse_error_message(msg_data)
-                throw errorf('query error: %s', error_msg)
+                self.last_error = self.parse_error_message(msg_data)
+                throw QUERY_FAILED
             }
             _ -> {
                 return result.query_t{
@@ -683,8 +700,8 @@ fn conn_t.handle_execute_result(&self):result.execute_t! {
                 }
             }
             ERROR_RESPONSE -> {
-                var error_msg = self.parse_error_message(msg_data)
-                throw errorf('execute error: %s', error_msg)
+                self.last_error = self.parse_error_message(msg_data)
+                throw EXECUTE_FAILED
             }
             _ -> {}
         }
@@ -696,9 +713,9 @@ fn conn_t.handle_execute_result(&self):result.execute_t! {
 }
 
 // Prepare statement
-fn conn_t.prepare(&self, string query):ref<stmt_t>! {
+pub fn conn_t.prepare(&self, string query):ref<stmt_t>! {
     if self.closed {
-        throw errorf('db closed')
+        throw CONNECTION_CLOSED
     }
 
     // Generate unique statement name
@@ -707,14 +724,14 @@ fn conn_t.prepare(&self, string query):ref<stmt_t>! {
 
     // Send Parse message
     var buf = new io.buffer()
-    buf.write_byte(PARSE)
+    buf_write_byte(buf, PARSE)
 
     // Calculate message length
     var msg_content = new io.buffer()
     msg_content.write(stmt_name as [u8])
-    msg_content.write_byte(0)
+    buf_write_byte(msg_content, 0)
     msg_content.write(query as [u8])
-    msg_content.write_byte(0)
+    buf_write_byte(msg_content, 0)
     msg_content.write([0, 0]) // Parameter type count is 0, let server infer
 
     var msg_len = msg_content.len() + 4
@@ -722,7 +739,7 @@ fn conn_t.prepare(&self, string query):ref<stmt_t>! {
     buf.write(msg_content.read_all())
 
     // Send Sync message
-    buf.write_byte(SYNC)
+    buf_write_byte(buf, SYNC)
     buf.write([0, 0, 0, 4]) // Sync message length is 4
 
     self.conn.write(buf.read_all())
@@ -737,8 +754,8 @@ fn conn_t.prepare(&self, string query):ref<stmt_t>! {
         } else if msg_type == READY_FOR_QUERY {
             break
         } else if msg_type == ERROR_RESPONSE {
-            var error_msg = self.parse_error_message(msg_data)
-            throw errorf('prepare error: %s', error_msg) 
+            self.last_error = self.parse_error_message(msg_data)
+            throw PREPARE_FAILED
         }
     }
 
@@ -753,22 +770,22 @@ fn conn_t.prepare(&self, string query):ref<stmt_t>! {
 
 
 // Prepared statement execute method
-fn stmt_t.execute(&self, ...[any] args):result.execute_t! {
+pub fn stmt_t.execute(&self, ...[any] args):result.execute_t! {
     if self.closed {
-        throw errorf('statement closed')
+        throw STATEMENT_CLOSED
     }
     if self.conn.closed {
-        throw errorf('db closed')
+        throw CONNECTION_CLOSED
     }
 
     // Send Bind message
     var buf = new io.buffer()
-    buf.write_byte(BIND)
+    buf_write_byte(buf, BIND)
 
     var msg_content = new io.buffer()
-    msg_content.write_byte(0) // portal name (unnamed)
+    buf_write_byte(msg_content, 0) // portal name (unnamed)
     msg_content.write(self.name as [u8])
-    msg_content.write_byte(0) // statement name
+    buf_write_byte(msg_content, 0) // statement name
 
     // Parameter format codes (0 = text, 1 = binary)
     msg_content.write([0, 0]) // Parameter format count is 0, use default format
@@ -790,16 +807,16 @@ fn stmt_t.execute(&self, ...[any] args):result.execute_t! {
     buf.write(msg_content.read_all())
 
     // Send Execute message
-    buf.write_byte(EXECUTE)
+    buf_write_byte(buf, EXECUTE)
     var exec_content = new io.buffer()
-    exec_content.write_byte(0) // portal name (unnamed)
+    buf_write_byte(exec_content, 0) // portal name (unnamed)
     exec_content.write([0, 0, 0, 0]) // Maximum rows (0 = unlimited)
     var exec_len = exec_content.len() + 4
     buf.write(mem.write_u32_be(exec_len as u32))
     buf.write(exec_content.read_all())
 
     // Send Sync message
-    buf.write_byte(SYNC)
+    buf_write_byte(buf, SYNC)
     buf.write([0, 0, 0, 4])
 
     self.conn.conn.write(buf.read_all())
@@ -809,22 +826,22 @@ fn stmt_t.execute(&self, ...[any] args):result.execute_t! {
 }
 
 // Prepared statement query method
-fn stmt_t.query(&self, ...[any] args):result.query_t! {
+pub fn stmt_t.query(&self, ...[any] args):result.query_t! {
     if self.closed {
-        throw errorf('statement closed')
+        throw STATEMENT_CLOSED
     }
     if self.conn.closed {
-        throw errorf('db closed')
+        throw CONNECTION_CLOSED
     }
 
     // Send Bind message
     var buf = new io.buffer()
-    buf.write_byte(BIND)
+    buf_write_byte(buf, BIND)
 
     var msg_content = new io.buffer()
-    msg_content.write_byte(0) // portal name (unnamed)
+    buf_write_byte(msg_content, 0) // portal name (unnamed)
     msg_content.write(self.name as [u8])
-    msg_content.write_byte(0) // statement name
+    buf_write_byte(msg_content, 0) // statement name
 
     // Parameter format codes
     msg_content.write([0, 0]) // Parameter format count is 0
@@ -846,16 +863,16 @@ fn stmt_t.query(&self, ...[any] args):result.query_t! {
     buf.write(msg_content.read_all())
 
     // Send Execute message
-    buf.write_byte(EXECUTE)
+    buf_write_byte(buf, EXECUTE)
     var exec_content = new io.buffer()
-    exec_content.write_byte(0) // portal name (unnamed)
+    buf_write_byte(exec_content, 0) // portal name (unnamed)
     exec_content.write([0, 0, 0, 0]) // Maximum rows (0 = unlimited)
     var exec_len = exec_content.len() + 4
     buf.write(mem.write_u32_be(exec_len as u32))
     buf.write(exec_content.read_all())
 
     // Send Sync message
-    buf.write_byte(SYNC)
+    buf_write_byte(buf, SYNC)
     buf.write([0, 0, 0, 4])
 
     self.conn.conn.write(buf.read_all())
@@ -865,7 +882,7 @@ fn stmt_t.query(&self, ...[any] args):result.query_t! {
 }
 
 // Close prepared statement
-fn stmt_t.close(&self):void! {
+pub fn stmt_t.close(&self):void! {
     if self.closed {
         return
     }
@@ -876,19 +893,19 @@ fn stmt_t.close(&self):void! {
 
     // Send Close message
     var buf = new io.buffer()
-    buf.write_byte(CLOSE)
+    buf_write_byte(buf, CLOSE)
 
     var msg_content = new io.buffer()
-    msg_content.write_byte('S'[0]) // 'S' for statement
+    buf_write_byte(msg_content, 'S'[0]) // 'S' for statement
     msg_content.write(self.name as [u8])
-    msg_content.write_byte(0)
+    buf_write_byte(msg_content, 0)
 
     var msg_len = msg_content.len() + 4
     buf.write(mem.write_u32_be(msg_len as u32))
     buf.write(msg_content.read_all())
 
     // Send Sync message
-    buf.write_byte(SYNC)
+    buf_write_byte(buf, SYNC)
     buf.write([0, 0, 0, 4])
 
     self.conn.conn.write(buf.read_all())
@@ -934,8 +951,8 @@ fn stmt_t.handle_execute_response(&self):result.execute_t! {
                 }
             }
             ERROR_RESPONSE -> {
-                var error_msg = self.conn.parse_error_message(msg_data)
-                throw errorf('execute error: %s', error_msg)
+                self.conn.last_error = self.conn.parse_error_message(msg_data)
+                throw EXECUTE_FAILED
             }
             _ -> {}
         }
@@ -975,8 +992,8 @@ fn stmt_t.handle_query_response(&self):result.query_t! {
                 }
             }
             ERROR_RESPONSE -> {
-                var error_msg = self.conn.parse_error_message(msg_data)
-                throw errorf('query error: %s', error_msg)
+                self.conn.last_error = self.conn.parse_error_message(msg_data)
+                throw QUERY_FAILED
             }
             _ -> {}
         }

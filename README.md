@@ -1,9 +1,9 @@
 # dbdriver
 
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.13.0-green.svg)](#)
+[![Version](https://img.shields.io/badge/version-0.18.0-green.svg)](#)
 
-A database driver library written in Nature programming language (>0.6.0), providing unified access interface for MySQL, PostgreSQL, and Redis.
+A database driver library written in the Nax programming language, providing unified access interface for MySQL, PostgreSQL, and Redis.
 
 ## 📦 Installation
 
@@ -11,7 +11,7 @@ Add the dependency to your `package.toml` file:
 
 ```toml
 [dependencies]
-db = { type = "git", version = "v0.13.0", url = "github.com/weiwenhao/dbdriver" }
+db = { type = "git", version = "v0.18.0", url = "github.com/weiwenhao/dbdriver" }
 ```
 
 Run `npkg sync` in the directory where package.toml is located
@@ -20,7 +20,8 @@ Run `npkg sync` in the directory where package.toml is located
 
 ### MySQL Connection Example
 
-```nature
+```nax
+import fmt
 import db.mysql
 import db.result
 
@@ -29,7 +30,7 @@ fn main():void! {
     var c = mysql.connect("127.0.0.1:3306", "root", "root", "test_db")
     var r = c.execute("CREATE TABLE IF NOT EXISTS users (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(50), email VARCHAR(100), age INT)")
 
-    r2 = c.query("SELECT * FROM users")
+    var r2 = c.query("SELECT * FROM users")
     r2.dump()
 
     fmt.printf("\n=== Scan Result Set ===\n")
@@ -63,7 +64,7 @@ fn main():void! {
 
 ### Redis Connection Example
 
-```nature
+```nax
 
 import db.redis
 
@@ -169,10 +170,10 @@ fn main():void! {
 
 #### Mapping to Structs
 
-```nature
+```nax
 import db.result as db_result
 
-fn main() {
+fn main():void! {
     type user_t = struct {
         int id
         string name
@@ -190,10 +191,10 @@ fn main() {
 
 #### Mapping to Map
 
-```nature
+```nax
 import db.result as db_result
 
-fn main() {
+fn main():void! {
     var r = conn.query("SELECT name, value FROM settings")
     var settings = db_result.scan<{string:string}>(r)
     for setting in settings {

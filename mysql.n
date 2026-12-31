@@ -9,81 +9,95 @@ import libc
 import base64
 import db.result
 
+errdef HANDSHAKE_FAILED 'MySQL server handshake failed'
+errdef INVALID_PACKET 'MySQL invalid packet format'
+errdef UNSUPPORTED_AUTH_PLUGIN 'MySQL unsupported auth plugin'
+errdef AUTH_FAILED 'MySQL authentication failed'
+errdef AUTH_SWITCH_UNSUPPORTED 'MySQL server requested authentication method switch, not supported'
+errdef PUBLIC_KEY_FAILED 'MySQL failed to obtain server public key'
+errdef CONNECTION_CLOSED 'MySQL connection is closed'
+errdef EMPTY_RESPONSE 'MySQL received empty response'
+errdef SERVER_ERROR 'MySQL server returned error'
+errdef UNEXPECTED_RESPONSE 'MySQL unexpected response packet'
+errdef CHARSET_FAILED 'MySQL failed to set charset'
+errdef READ_FAILED 'MySQL failed to read packet'
+errdef UNSUPPORTED_ARG_TYPE 'MySQL unsupported argument type'
+
 // MySQL protocol constants
-const CLIENT_PROTOCOL_41 = 0x00000200
-const CLIENT_SECURE_CONNECTION = 0x00008000
-const CLIENT_PLUGIN_AUTH = 0x00080000
-const CLIENT_PLUGIN_AUTH_LENENC_CLIENT_DATA = 0x00200000
+pub const CLIENT_PROTOCOL_41 = 0x00000200
+pub const CLIENT_SECURE_CONNECTION = 0x00008000
+pub const CLIENT_PLUGIN_AUTH = 0x00080000
+pub const CLIENT_PLUGIN_AUTH_LENENC_CLIENT_DATA = 0x00200000
 
 // MySQL commands
-const COM_QUERY = 0x03
-const COM_QUIT = 0x01
-const COM_STMT_PREPARE = 0x16
-const COM_STMT_EXECUTE = 0x17
-const COM_STMT_CLOSE = 0x19
+pub const COM_QUERY = 0x03
+pub const COM_QUIT = 0x01
+pub const COM_STMT_PREPARE = 0x16
+pub const COM_STMT_EXECUTE = 0x17
+pub const COM_STMT_CLOSE = 0x19
 
 // Packet type identifiers
-const PACKET_OK = 0x00
-const PACKET_ERROR = 0xff
-const PACKET_EOF = 0xfe
-const PACKET_AUTH = 0x01
+pub const PACKET_OK = 0x00
+pub const PACKET_ERROR = 0xff
+pub const PACKET_EOF = 0xfe
+pub const PACKET_AUTH = 0x01
 
 // Authentication plugins
-const AUTH_NATIVE_PASSWORD = "mysql_native_password"
-const AUTH_CACHING_SHA2 = "caching_sha2_password"
+pub const AUTH_NATIVE_PASSWORD = "mysql_native_password"
+pub const AUTH_CACHING_SHA2 = "caching_sha2_password"
 
 // Authentication status
-const AUTH_SUCCESS = 0x03
-const AUTH_FAIL = 0x04
+pub const AUTH_SUCCESS = 0x03
+pub const AUTH_FAIL = 0x04
 
 // caching_sha2_password authentication status
-const AUTH_MORE_DATA = 0x01
-const AUTH_FAST_PATH = 0x03
-const AUTH_FULL_AUTH = 0x04
+pub const AUTH_MORE_DATA = 0x01
+pub const AUTH_FAST_PATH = 0x03
+pub const AUTH_FULL_AUTH = 0x04
 
 // caching_sha2_password request types
-const REQUEST_PUBLIC_KEY = 0x02
-const FAST_AUTH_SUCCESS = 0x03
-const PERFORM_FULL_AUTH = 0x04
+pub const REQUEST_PUBLIC_KEY = 0x02
+pub const FAST_AUTH_SUCCESS = 0x03
+pub const PERFORM_FULL_AUTH = 0x04
 
 // MySQL field types - complete definition
-const MYSQL_TYPE_DECIMAL = 0x00
-const MYSQL_TYPE_TINY = 0x01
-const MYSQL_TYPE_SHORT = 0x02
-const MYSQL_TYPE_LONG = 0x03
-const MYSQL_TYPE_FLOAT = 0x04
-const MYSQL_TYPE_DOUBLE = 0x05
-const MYSQL_TYPE_NULL = 0x06
-const MYSQL_TYPE_TIMESTAMP = 0x07
-const MYSQL_TYPE_LONGLONG = 0x08
-const MYSQL_TYPE_INT24 = 0x09
-const MYSQL_TYPE_DATE = 0x0a
-const MYSQL_TYPE_TIME = 0x0b
-const MYSQL_TYPE_DATETIME = 0x0c
-const MYSQL_TYPE_YEAR = 0x0d
-const MYSQL_TYPE_NEWDATE = 0x0e
-const MYSQL_TYPE_VARCHAR = 0x0f
-const MYSQL_TYPE_BIT = 0x10
-const MYSQL_TYPE_NEWDECIMAL = 0xf6
-const MYSQL_TYPE_ENUM = 0xf7
-const MYSQL_TYPE_SET = 0xf8
-const MYSQL_TYPE_TINY_BLOB = 0xf9
-const MYSQL_TYPE_MEDIUM_BLOB = 0xfa
-const MYSQL_TYPE_LONG_BLOB = 0xfb
-const MYSQL_TYPE_BLOB = 0xfc
-const MYSQL_TYPE_VAR_STRING = 0xfd
-const MYSQL_TYPE_STRING = 0xfe
-const MYSQL_TYPE_GEOMETRY = 0xff
+pub const MYSQL_TYPE_DECIMAL = 0x00
+pub const MYSQL_TYPE_TINY = 0x01
+pub const MYSQL_TYPE_SHORT = 0x02
+pub const MYSQL_TYPE_LONG = 0x03
+pub const MYSQL_TYPE_FLOAT = 0x04
+pub const MYSQL_TYPE_DOUBLE = 0x05
+pub const MYSQL_TYPE_NULL = 0x06
+pub const MYSQL_TYPE_TIMESTAMP = 0x07
+pub const MYSQL_TYPE_LONGLONG = 0x08
+pub const MYSQL_TYPE_INT24 = 0x09
+pub const MYSQL_TYPE_DATE = 0x0a
+pub const MYSQL_TYPE_TIME = 0x0b
+pub const MYSQL_TYPE_DATETIME = 0x0c
+pub const MYSQL_TYPE_YEAR = 0x0d
+pub const MYSQL_TYPE_NEWDATE = 0x0e
+pub const MYSQL_TYPE_VARCHAR = 0x0f
+pub const MYSQL_TYPE_BIT = 0x10
+pub const MYSQL_TYPE_NEWDECIMAL = 0xf6
+pub const MYSQL_TYPE_ENUM = 0xf7
+pub const MYSQL_TYPE_SET = 0xf8
+pub const MYSQL_TYPE_TINY_BLOB = 0xf9
+pub const MYSQL_TYPE_MEDIUM_BLOB = 0xfa
+pub const MYSQL_TYPE_LONG_BLOB = 0xfb
+pub const MYSQL_TYPE_BLOB = 0xfc
+pub const MYSQL_TYPE_VAR_STRING = 0xfd
+pub const MYSQL_TYPE_STRING = 0xfe
+pub const MYSQL_TYPE_GEOMETRY = 0xff
 
 // Handshake packet structure
-type handshake_packet_t = struct {
+pub type handshake_packet_t = struct {
     string server_version
     [u8] auth_data
     string auth_plugin
 }
 
 // Prepared statement type
-type stmt_t = struct {
+pub type stmt_t = struct {
     ref<conn_t> conn
     u32 statement_id
     u16 param_count
@@ -92,15 +106,16 @@ type stmt_t = struct {
 }
 
 // MySQL connection type
-type conn_t = struct {
+pub type conn_t = struct {
     ref<tcp.conn_t> conn
     u8 seq_id
     bool closed
     [u8] auth_data  // Store auth_data for full authentication
+    string last_error
 }
 
 // Create connection with specified configuration
-fn connect(string host, string username, string password, string database):ref<conn_t>! {
+pub fn connect(string host, string username, string password, string database):ref<conn_t>! {
     var conn = tcp.connect_timeout(host, 10000)
 
     var client = new conn_t(conn, seq_id = 0, closed = false, auth_data = [])
@@ -139,7 +154,7 @@ fn conn_t.read_handshake(&self):handshake_packet_t! {
     var packet = self.read_packet()
 
     if packet.len() == 0 || packet[0] == PACKET_ERROR {
-        throw errorf("Server handshake failed")
+        throw HANDSHAKE_FAILED
     }
 
     return self.parse_handshake_packet(packet)
@@ -148,7 +163,7 @@ fn conn_t.read_handshake(&self):handshake_packet_t! {
 // Parse handshake packet
 fn conn_t.parse_handshake_packet(&self, [u8] packet):handshake_packet_t! {
     if packet.len() < 20 {
-        throw errorf("Handshake packet length insufficient")
+        throw INVALID_PACKET
     }
 
     var pos = 1 // Skip protocol version
@@ -162,7 +177,7 @@ fn conn_t.parse_handshake_packet(&self, [u8] packet):handshake_packet_t! {
 
     // Read first part of auth data (8 bytes)
     if pos + 8 > packet.len() {
-        throw errorf("Handshake packet format error")
+        throw INVALID_PACKET
     }
     var auth_data1 = packet.slice(pos, pos + 8)
     pos += 9 // Including reserved byte
@@ -231,7 +246,7 @@ fn conn_t.generate_auth_response(&self, string password, [u8] auth_data, string 
             return self.native_password_auth(password, auth_data)
         }
         _ -> {
-            throw errorf('unknown auth plugin: ', auth_plugin)
+            throw UNSUPPORTED_AUTH_PLUGIN
         }
     }
 }
@@ -273,7 +288,7 @@ fn conn_t.handle_auth_result(&self, string password):void! {
     var packet = self.read_packet()
 
     if packet.len() == 0 {
-        throw errorf("Received empty authentication response")
+        throw EMPTY_RESPONSE
     }
 
     match packet[0] {
@@ -281,17 +296,17 @@ fn conn_t.handle_auth_result(&self, string password):void! {
             return
         }
         PACKET_ERROR -> {
-            var error_msg = self.parse_error_packet(packet)
-            throw errorf(error_msg)
+            self.last_error = self.parse_error_packet(packet)
+            throw AUTH_FAILED
         }
         PACKET_AUTH -> {
             self.handle_caching_sha2_auth(packet, password)
         }
         PACKET_EOF -> {
-            throw errorf("Server requested authentication method switch, not supported in this example")
+            throw AUTH_SWITCH_UNSUPPORTED
         }
         _ -> {
-            throw errorf("Unknown authentication response: 0x%02x", packet[0])
+            throw UNEXPECTED_RESPONSE
         }
     }
 }
@@ -305,22 +320,22 @@ fn conn_t.request_public_key(&self):[u8]! {
     // Read public key response
     var response = self.read_packet()
     if response.len() == 0 {
-        throw errorf("Empty public key response")
+        throw EMPTY_RESPONSE
     }
 
     if response[0] == PACKET_ERROR {
-        var error_msg = self.parse_error_packet(response)
-        throw errorf("Failed to get public key: %s", error_msg)
+        self.last_error = self.parse_error_packet(response)
+        throw PUBLIC_KEY_FAILED
     }
 
     // Check if this is an AUTH_MORE_DATA packet containing public key
     if response[0] != AUTH_MORE_DATA {
-        throw errorf("Expected AUTH_MORE_DATA packet for public key, got: 0x%02x", response[0])
+        throw UNEXPECTED_RESPONSE
     }
 
     // The public key is in the response packet starting from byte 1
     if response.len() <= 1 {
-        throw errorf("Invalid public key response format")
+        throw INVALID_PACKET
     }
 
     return response[1.. response.len()]
@@ -345,7 +360,7 @@ fn conn_t.rsa_encrypt_password(&self, string password, [u8] seed, [u8] public_ke
 // Handle caching_sha2_password authentication
 fn conn_t.handle_caching_sha2_auth(&self, [u8] packet, string password):void! {
     if packet.len() <= 1 {
-        throw errorf("caching_sha2_password authentication packet format error")
+        throw INVALID_PACKET
     }
 
     match packet[1] {
@@ -355,14 +370,14 @@ fn conn_t.handle_caching_sha2_auth(&self, [u8] packet, string password):void! {
             if final_packet.len() > 0 && final_packet[0] == PACKET_OK {
                 return
             }
-            throw errorf("Expected to receive final OK packet")
+            throw UNEXPECTED_RESPONSE
         }
         PERFORM_FULL_AUTH -> {
             // Fast authentication failed, need to perform full authentication
             self.perform_full_authentication(password, packet)
         }
         _ -> {
-            throw errorf("Unknown caching_sha2_password authentication status: 0x%02x", packet[1])
+            throw UNEXPECTED_RESPONSE
         }
     }
 }
@@ -373,7 +388,7 @@ fn conn_t.perform_full_authentication(&self, string password, [u8] initial_packe
     var auth_data = self.auth_data
     
     if auth_data.len() == 0 {
-        throw errorf("No auth_data available for full authentication")
+        throw AUTH_FAILED
     }
     
     // Check if we're in a secure connection (TLS or Unix socket)
@@ -383,7 +398,7 @@ fn conn_t.perform_full_authentication(&self, string password, [u8] initial_packe
     var public_key_pem = self.request_public_key()
     
     if public_key_pem.len() == 0 {
-        throw errorf("Failed to obtain server public key")
+        throw PUBLIC_KEY_FAILED
     }
     
     // Encrypt password with RSA OAEP
@@ -395,17 +410,17 @@ fn conn_t.perform_full_authentication(&self, string password, [u8] initial_packe
     // Read authentication result - should be an OK packet
     var response = self.read_packet()
     if response.len() == 0 {
-        throw errorf("Empty full authentication response")
+        throw EMPTY_RESPONSE
     }
     
     if response[0] == PACKET_OK {
         // Full authentication successful
         return
     } else if response[0] == PACKET_ERROR {
-        var error_msg = self.parse_error_packet(response)
-        throw errorf("Full authentication failed: %s", error_msg)
+        self.last_error = self.parse_error_packet(response)
+        throw AUTH_FAILED
     } else {
-        throw errorf("Unexpected full authentication response: 0x%02x", response[0])
+        throw UNEXPECTED_RESPONSE
     }
 }
 
@@ -450,9 +465,9 @@ fn conn_t.caching_sha2_auth(&self, string password, [u8] scramble):[u8] {
 }
 
 // Execute non-query statements (INSERT, UPDATE, DELETE, etc.)
-fn conn_t.execute(&self, string query):result.execute_t! {
+pub fn conn_t.execute(&self, string query):result.execute_t! {
     if self.closed {
-        throw errorf("Connection is closed")
+        throw CONNECTION_CLOSED
     }
 
     self.seq_id = 0
@@ -466,7 +481,7 @@ fn conn_t.execute(&self, string query):result.execute_t! {
     var packet = self.read_packet()
 
     if packet.len() == 0 {
-        throw errorf("Received empty query response")
+        throw EMPTY_RESPONSE
     }
 
     match packet[0] {
@@ -474,19 +489,19 @@ fn conn_t.execute(&self, string query):result.execute_t! {
             return self.parse_execute_result(packet)
         }
         PACKET_ERROR -> {
-            var error_msg = self.parse_error_packet(packet)
-            throw errorf(error_msg)
+            self.last_error = self.parse_error_packet(packet)
+            throw SERVER_ERROR
         }
         _ -> {
-            throw errorf("Execute method can only be used for non-query statements")
+            throw UNEXPECTED_RESPONSE
         }
     }
 }
 
 // Execute query statements (SELECT, etc.)
-fn conn_t.query(&self, string query):result.query_t! {
+pub fn conn_t.query(&self, string query):result.query_t! {
     if self.closed {
-        throw errorf("Connection is closed")
+        throw CONNECTION_CLOSED
     }
 
     self.seq_id = 0
@@ -500,7 +515,7 @@ fn conn_t.query(&self, string query):result.query_t! {
     var packet = self.read_packet()
 
     if packet.len() == 0 {
-        throw errorf("Received empty query response")
+        throw EMPTY_RESPONSE
     }
 
     match packet[0] {
@@ -509,8 +524,8 @@ fn conn_t.query(&self, string query):result.query_t! {
             return result.query_t{columns: [], rows: []}
         }
         PACKET_ERROR -> {
-            var error_msg = self.parse_error_packet(packet)
-            throw errorf(error_msg)
+            self.last_error = self.parse_error_packet(packet)
+            throw SERVER_ERROR
         }
         _ -> {
             return self.parse_query_result(packet)
@@ -519,9 +534,9 @@ fn conn_t.query(&self, string query):result.query_t! {
 }
 
 // Prepare statement
-fn conn_t.prepare(&self, string query):ref<stmt_t>! {
+pub fn conn_t.prepare(&self, string query):ref<stmt_t>! {
     if self.closed {
-        throw errorf("Connection is closed")
+        throw CONNECTION_CLOSED
     }
 
     self.seq_id = 0
@@ -535,19 +550,19 @@ fn conn_t.prepare(&self, string query):ref<stmt_t>! {
     var packet = self.read_packet()
 
     if packet.len() == 0 {
-        throw errorf("Received empty prepare response")
+        throw EMPTY_RESPONSE
     }
 
     if packet[0] == PACKET_ERROR {
-        var error_msg = self.parse_error_packet(packet)
-        throw errorf(error_msg)
+        self.last_error = self.parse_error_packet(packet)
+        throw SERVER_ERROR
     }
 
     return self.parse_prepare_response(packet, query)
 }
 
 // Set charset for connection
-fn conn_t.set_charset(&self, string charset):void! {
+pub fn conn_t.set_charset(&self, string charset):void! {
     var query = fmt.sprintf("SET NAMES %s", charset)
     self.seq_id = 0
 
@@ -560,7 +575,7 @@ fn conn_t.set_charset(&self, string charset):void! {
     var packet = self.read_packet()
 
     if packet.len() == 0 {
-        throw errorf("Received empty charset setting response")
+        throw EMPTY_RESPONSE
     }
 
     match packet[0] {
@@ -568,17 +583,17 @@ fn conn_t.set_charset(&self, string charset):void! {
             return
         }
         PACKET_ERROR -> {
-            var error_msg = self.parse_error_packet(packet)
-            throw errorf("Failed to set charset: %s", error_msg)
+            self.last_error = self.parse_error_packet(packet)
+            throw CHARSET_FAILED
         }
         _ -> {
-            throw errorf("Unknown charset setting response: 0x%02x", packet[0])
+            throw UNEXPECTED_RESPONSE
         }
     }
 }
 
 // Close connection
-fn conn_t.close(&self) {
+pub fn conn_t.close(&self) {
     if self.closed {
         return
     }
@@ -712,7 +727,7 @@ fn conn_t.read_packet(&self):[u8]! {
     var header = vec<u8>.new(0, 4)
     var len = self.conn.read(header)
     if len != 4 {
-        throw errorf("Failed to read packet header")
+        throw READ_FAILED
     }
 
     var length = header[0] as int | (header[1] as int << 8) | (header[2] as int << 16)
@@ -721,7 +736,7 @@ fn conn_t.read_packet(&self):[u8]! {
     var payload = vec<u8>.new(0, length)
     len = self.conn.read(payload)
     if len != length {
-        throw errorf("Failed to read packet body")
+        throw READ_FAILED
     }
 
     return payload
@@ -803,7 +818,7 @@ fn conn_t.read_length_encoded_int(&self, [u8] data, int pos):(int, int) {
 // Parse prepare response
 fn conn_t.parse_prepare_response(&self, [u8] packet, string query):ref<stmt_t>! {
     if packet.len() < 12 {
-        throw errorf("Prepare response packet length insufficient")
+        throw INVALID_PACKET
     }
 
     var pos = 1 // Skip status identifier
@@ -843,9 +858,9 @@ fn conn_t.parse_prepare_response(&self, [u8] packet, string query):ref<stmt_t>! 
 }
 
 // Execute prepared statement
-fn stmt_t.execute(&self, ...[any] args):result.execute_t! {
+pub fn stmt_t.execute(&self, ...[any] args):result.execute_t! {
     if self.conn.closed {
-        throw errorf("Connection is closed")
+        throw CONNECTION_CLOSED
     }
 
     self.conn.seq_id = 0
@@ -856,7 +871,7 @@ fn stmt_t.execute(&self, ...[any] args):result.execute_t! {
     var packet = self.conn.read_packet()
 
     if packet.len() == 0 {
-        throw errorf("Received empty execute response")
+        throw EMPTY_RESPONSE
     }
 
     match packet[0] {
@@ -864,19 +879,19 @@ fn stmt_t.execute(&self, ...[any] args):result.execute_t! {
             return self.conn.parse_execute_result(packet)
         }
         PACKET_ERROR -> {
-            var error_msg = self.conn.parse_error_packet(packet)
-            throw errorf(error_msg)
+            self.conn.last_error = self.conn.parse_error_packet(packet)
+            throw SERVER_ERROR
         }
         _ -> {
-            throw errorf("Execute method can only be used for non-query statements")
+            throw UNEXPECTED_RESPONSE
         }
     }
 }
 
 // Query with prepared statement
-fn stmt_t.query(&self, ...[any] args):result.query_t! {
+pub fn stmt_t.query(&self, ...[any] args):result.query_t! {
     if self.conn.closed {
-        throw errorf("Connection is closed")
+        throw CONNECTION_CLOSED
     }
 
     self.conn.seq_id = 0
@@ -887,7 +902,7 @@ fn stmt_t.query(&self, ...[any] args):result.query_t! {
     var packet = self.conn.read_packet()
 
     if packet.len() == 0 {
-        throw errorf("Received empty execute response")
+        throw EMPTY_RESPONSE
     }
 
     match packet[0] {
@@ -895,8 +910,8 @@ fn stmt_t.query(&self, ...[any] args):result.query_t! {
             return result.query_t{columns: [], rows: []}
         }
         PACKET_ERROR -> {
-            var error_msg = self.conn.parse_error_packet(packet)
-            throw errorf(error_msg)
+            self.conn.last_error = self.conn.parse_error_packet(packet)
+            throw SERVER_ERROR
         }
         _ -> {
             return self.parse_binary_query_result(packet)
@@ -905,7 +920,7 @@ fn stmt_t.query(&self, ...[any] args):result.query_t! {
 }
 
 // Close prepared statement
-fn stmt_t.close(&self):void! {
+pub fn stmt_t.close(&self):void! {
     if self.conn.closed {
         return
     }
@@ -983,11 +998,11 @@ fn stmt_t.build_execute_packet(&self, [any] args):[u8]! {
                 is f32 -> {
                     packet.append([MYSQL_TYPE_FLOAT, 0x00]) // MYSQL_TYPE_FLOAT
                 }
-                is f64|is float -> {
+                is f64 -> {
                     packet.append([MYSQL_TYPE_DOUBLE, 0x00]) // MYSQL_TYPE_DOUBLE
                 }
                 _ -> {
-                    throw errorf('unsupported argument type')
+                    throw UNSUPPORTED_ARG_TYPE
                 }
             }
         }
@@ -1010,6 +1025,12 @@ fn stmt_t.build_execute_packet(&self, [any] args):[u8]! {
                     } else {
                         packet.push(0) 
                     }
+                }
+                is i8 v -> {
+                    packet.push(v as u8)
+                }
+                is u8 v -> {
+                    packet.push(v)
                 }
                 is i16 v -> {
                     var bytes = mem.write_i16_le(v)
@@ -1042,7 +1063,7 @@ fn stmt_t.build_execute_packet(&self, [any] args):[u8]! {
                     packet.append(mem.write_f64_le(v as f64))
                 }
                 _ -> {
-                    throw errorf('unsupported argument type')
+                    throw UNSUPPORTED_ARG_TYPE
                 }
             }
         }

@@ -4,20 +4,28 @@ import reflect
 import unsafe
 import runtime
 
-type query_t = struct{
+errdef UNSUPPORTED_SCAN_TYPE 'scan type not support, only support map or struct'
+errdef UNSUPPORTED_NULLABLE 'only nullable union support'
+errdef CANNOT_SCAN_NULL 'cannot scan null to non-nullable type'
+errdef UNSUPPORTED_VALUE_TYPE 'unsupported type for database value parsing'
+errdef INVALID_JSON_VALUE 'invalid json value for target type'
+
+var null_hash = @reflect_hash(null)
+
+pub type query_t = struct{
     [string] columns
     [[string?]] rows
 }
 
-type execute_t = struct {
+pub type execute_t = struct {
     int affected_rows    // Number of affected rows
     int last_insert_id   // Last inserted ID
 }
 
 
-fn query_t.dump(self):void {
+pub fn query_t.dump(self):void {
     if self.columns.len() == 0 {
-        ("Empty result set\n")
+        fmt.printf("Empty result set\n")
         return
     }
 
@@ -107,7 +115,7 @@ fn query_t.dump(self):void {
     fmt.printf("(%d rows)\n", self.rows.len())
 }
 
-fn scan<T>(query_t result):[T]! {
+pub fn scan<T>(query_t result):[T]! {
     var t = reflect.typeof_hash(@reflect_hash(T))
     var list = vec<T>.new(@default(T), result.rows.len())
 
@@ -116,11 +124,11 @@ fn scan<T>(query_t result):[T]! {
         var p = &val as anyptr
 
         if t.kind == reflect.MAP {
-            scan_map<T>(result.columns, result.rows[i], p, t)
+            scan_map(result.columns, result.rows[i], p, t)
         } else if t.kind == reflect.STRUCT {
-            scan_struct<T>(result.columns, result.rows[i], p, t)
+            scan_struct(result.columns, result.rows[i], p, t)
         } else {
-            throw errorf("scan type not support, only support map or struct")
+            throw UNSUPPORTED_SCAN_TYPE
         }
 
         list[i] = val
@@ -161,8 +169,8 @@ fn scan_value(string? value_option, anyptr p, ref<reflect.type_t> t):void! {
     if value_option is null {
         match t.kind {
             reflect.UNION -> {
-                 if t.hashes.len() != 2 || t.hashes[1] != json.null_hash {
-                     throw errorf('only nullable union support')
+                 if t.hashes.len() != 2 || t.hashes[1] != null_hash {
+                     throw UNSUPPORTED_NULLABLE
                  }
 
                  var rv = p as ptr<reflect.union_t>
@@ -174,7 +182,7 @@ fn scan_value(string? value_option, anyptr p, ref<reflect.type_t> t):void! {
                 any temp = null
                 unsafe.ptr_copy<any>(p, &temp)
             }
-            _ -> { throw errorf('cannot scan null to %s', t.to_string()) }
+            _ -> { throw CANNOT_SCAN_NULL }
         }
 
         return
@@ -231,12 +239,12 @@ fn scan_value(string? value_option, anyptr p, ref<reflect.type_t> t):void! {
             unsafe.ptr_copy<string>(p, &value)
         }
         reflect.UNION -> {
-             if t.hashes.len() == 2 && t.hashes[1] == json.null_hash {
+             if t.hashes.len() == 2 && t.hashes[1] == null_hash {
                 scan_nullable(value, p, t)
                 return
              }
 
-             throw errorf('only nullable union type scan is supported')
+             throw UNSUPPORTED_NULLABLE
         }
         reflect.ANY -> {
             var any_val = scan_any(value)
@@ -244,11 +252,204 @@ fn scan_value(string? value_option, anyptr p, ref<reflect.type_t> t):void! {
         }
         // json str field
         reflect.VEC|reflect.MAP|reflect.STRUCT -> {
-            var d = new json.deserialize_t(data = value as [u8])
-            d.parser(p, t)
+            var parsed = json.deserialize<any>(value)
+            scan_json_value(parsed, p, t)
         }
         _ -> {
-            throw errorf('unsupported type `%s` for database value parsing', t.to_string())
+            throw UNSUPPORTED_VALUE_TYPE
+        }
+    }
+}
+
+fn init_container(anyptr p, ref<reflect.type_t> t):void! {
+    match t.kind {
+        reflect.VEC -> {
+            var rv = p as ptr<reflect.vec_t>
+            if rv.hash == 0 {
+                var element_type = reflect.typeof_hash(t.hashes[0])
+                runtime.vec_new_out(p, t.hash, element_type.hash, 0)
+            }
+        }
+        reflect.MAP -> {
+            var rv = p as ptr<reflect.map_t>
+            if rv.hash_table == 0 {
+                var key_type = reflect.typeof_hash(t.hashes[0])
+                var value_type = reflect.typeof_hash(t.hashes[1])
+                runtime.map_new_out(p, t.hash, key_type.hash, value_type.hash)
+            }
+        }
+        _ -> {}
+    }
+}
+
+fn scan_json_value(any val, anyptr p, ref<reflect.type_t> t):void! {
+    if val is null {
+        match t.kind {
+            reflect.UNION -> {
+                if t.hashes.len() != 2 || t.hashes[1] != null_hash {
+                    throw UNSUPPORTED_NULLABLE
+                }
+                var rv = p as ptr<reflect.union_t>
+                var null_type = reflect.typeof(null)
+                rv.rtype = null_type.r
+                return
+            }
+            reflect.ANY -> {
+                any temp = null
+                unsafe.ptr_copy<any>(p, &temp)
+                return
+            }
+            _ -> { throw CANNOT_SCAN_NULL }
+        }
+    }
+
+    match t.kind {
+        reflect.BOOL -> {
+            if !(val is bool) {
+                throw INVALID_JSON_VALUE
+            }
+            var v = val as bool
+            unsafe.ptr_copy<bool>(p, &v)
+        }
+        reflect.U8 -> {
+            if !(val is f64) {
+                throw INVALID_JSON_VALUE
+            }
+            var v = (val as f64) as u8
+            unsafe.ptr_copy<u8>(p, &v)
+        }
+        reflect.U16 -> {
+            if !(val is f64) {
+                throw INVALID_JSON_VALUE
+            }
+            var v = (val as f64) as u16
+            unsafe.ptr_copy<u16>(p, &v)
+        }
+        reflect.U32 -> {
+            if !(val is f64) {
+                throw INVALID_JSON_VALUE
+            }
+            var v = (val as f64) as u32
+            unsafe.ptr_copy<u32>(p, &v)
+        }
+        reflect.U64 -> {
+            if !(val is f64) {
+                throw INVALID_JSON_VALUE
+            }
+            var v = (val as f64) as u64
+            unsafe.ptr_copy<u64>(p, &v)
+        }
+        reflect.I8 -> {
+            if !(val is f64) {
+                throw INVALID_JSON_VALUE
+            }
+            var v = (val as f64) as i8
+            unsafe.ptr_copy<i8>(p, &v)
+        }
+        reflect.I16 -> {
+            if !(val is f64) {
+                throw INVALID_JSON_VALUE
+            }
+            var v = (val as f64) as i16
+            unsafe.ptr_copy<i16>(p, &v)
+        }
+        reflect.I32 -> {
+            if !(val is f64) {
+                throw INVALID_JSON_VALUE
+            }
+            var v = (val as f64) as i32
+            unsafe.ptr_copy<i32>(p, &v)
+        }
+        reflect.I64 -> {
+            if !(val is f64) {
+                throw INVALID_JSON_VALUE
+            }
+            var v = (val as f64) as i64
+            unsafe.ptr_copy<i64>(p, &v)
+        }
+        reflect.F32 -> {
+            if !(val is f64) {
+                throw INVALID_JSON_VALUE
+            }
+            var v = (val as f64) as f32
+            unsafe.ptr_copy<f32>(p, &v)
+        }
+        reflect.F64 -> {
+            if !(val is f64) {
+                throw INVALID_JSON_VALUE
+            }
+            var v = val as f64
+            unsafe.ptr_copy<f64>(p, &v)
+        }
+        reflect.STRING -> {
+            if !(val is string) {
+                throw INVALID_JSON_VALUE
+            }
+            var v = val as string
+            unsafe.ptr_copy<string>(p, &v)
+        }
+        reflect.ANY -> {
+            unsafe.ptr_copy<any>(p, &val)
+        }
+        reflect.UNION -> {
+            if t.hashes.len() != 2 || t.hashes[1] != null_hash {
+                throw UNSUPPORTED_NULLABLE
+            }
+            var rv = p as ptr<reflect.union_t>
+            var hash = t.hashes[0]
+            var target_type = reflect.typeof_hash(hash)
+            init_container(&rv.value as anyptr, target_type)
+            scan_json_value(val, &rv.value as anyptr, target_type)
+            rv.rtype = target_type.r
+        }
+        reflect.VEC -> {
+            if !(val is [any]) {
+                throw INVALID_JSON_VALUE
+            }
+            var items = val as [any]
+            init_container(p, t)
+            var rv = p as ptr<reflect.vec_t>
+            rv.length = 0
+            var element_type = reflect.typeof_hash(t.hashes[0])
+            for item in items {
+                if rv.length == rv.capacity {
+                    runtime.vec_grow(p, t.hashes[0], 0)
+                }
+                var elem_p = rv.data + (rv.length * element_type.size) as anyptr
+                init_container(elem_p, element_type)
+                scan_json_value(item, elem_p, element_type)
+                rv.length += 1
+            }
+        }
+        reflect.MAP -> {
+            if !(val is {string:any}) {
+                throw INVALID_JSON_VALUE
+            }
+            var entries = val as {string:any}
+            init_container(p, t)
+            var val_type = reflect.typeof_hash(t.hashes[1])
+            for k, v in entries {
+                var val_p = runtime.map_assign(p, &k as anyptr)
+                init_container(val_p, val_type)
+                scan_json_value(v, val_p, val_type)
+            }
+        }
+        reflect.STRUCT -> {
+            if !(val is {string:any}) {
+                throw INVALID_JSON_VALUE
+            }
+            var entries = val as {string:any}
+            for field in t.fields {
+                var field_ptr = p + field.offset as anyptr
+                var field_type = reflect.typeof_hash(field.hash)
+                init_container(field_ptr, field_type)
+                if entries.contains(field.name) {
+                    scan_json_value(entries[field.name], field_ptr, field_type)
+                }
+            }
+        }
+        _ -> {
+            throw UNSUPPORTED_VALUE_TYPE
         }
     }
 }
@@ -258,7 +459,7 @@ fn scan_nullable(string value, anyptr p, ref<reflect.type_t> t):void! {
 
     var target_p = &rv.value as anyptr
     if t.hashes.len() != 2 {
-        throw errorf('only support nullable union type')
+        throw UNSUPPORTED_NULLABLE
     }
 
 
